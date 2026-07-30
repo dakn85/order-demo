@@ -1,0 +1,11 @@
+{
+  "name": "securities-order-demo",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Reference securities-order system used for Gauge acceptance evidence",
+  "dependencies": {
+    "avsc": "^5.7.9",
+    "kafkajs": "^2.2.4"
+  }
+}
+

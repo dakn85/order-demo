@@ -32,3 +32,4 @@ The Kafka payload uses Confluent wire format (magic byte + schema id + Avro byte
 
 This directory is intended to become the application repository, for example `knippqai/securities-order-demo`. Its acceptance contract lives in the sibling repository `../securities-order-acceptance` and must not be copied into this project. That separation is intentional: it exercises platform import of an external Gauge repository against an independently versioned application.
 # order-demo
+# order-demo

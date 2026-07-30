@@ -1,0 +1,79 @@
+services:
+  redpanda:
+    image: redpandadata/redpanda:v24.1.8
+    command:
+      - redpanda
+      - start
+      - --overprovisioned
+      - --smp
+      - "1"
+      - --memory
+      - 512M
+      - --reserve-memory
+      - 0M
+      - --node-id
+      - "0"
+      - --check=false
+      - --kafka-addr
+      - PLAINTEXT://0.0.0.0:9092,OUTSIDE://0.0.0.0:19092
+      - --advertise-kafka-addr
+      - PLAINTEXT://redpanda:9092,OUTSIDE://localhost:19092
+      - --schema-registry-addr
+      - 0.0.0.0:8081
+    ports:
+      - "19092:19092"
+      - "18001:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health --exit-when-healthy"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  order-service:
+    build: .
+    command: node services/order-service.js
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      PORT: 8080
+    ports:
+      - "18081:8080"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  execution-simulator:
+    build: .
+    command: node services/execution-simulator.js
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  order-projection:
+    build: .
+    command: node services/order-projection.js
+    environment:
+      KAFKA_BROKERS: redpanda:9092
+      SCHEMA_REGISTRY_URL: http://redpanda:8081
+      PORT: 8082
+    ports:
+      - "18082:8082"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  order-ui:
+    build: .
+    command: node services/order-ui.js
+    environment:
+      PORT: 8083
+      ORDER_API_URL: http://order-service:8080
+      PROJECTION_URL: http://order-projection:8082
+    ports:
+      - "18080:8083"
+    depends_on:
+      - order-service
+      - order-projection
