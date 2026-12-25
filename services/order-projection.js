@@ -2,6 +2,7 @@ const http = require('http');
 const { createKafka } = require('./lib/kafka');
 const { decodeConfluent } = require('./lib/avro');
 const { json } = require('./lib/http');
+const { orderListing } = require('./lib/listing');
 
 const registry = process.env.SCHEMA_REGISTRY_URL || 'http://localhost:18001';
 // The projection keeps the newest orders only: it lives in memory, and a steady stream of orders would fill it.
@@ -31,8 +32,9 @@ async function start() {
   await consumer.run({ eachMessage: async ({ message }) => apply((await decodeConfluent(message.value, registry)).decoded) });
   http.createServer((req, res) => {
     if (req.url === '/health') return json(res, 200, { status: 'UP' });
-    if (req.url === '/orders') return json(res, 200, { orders: [...orders.values()] });
-    const match = req.url.match(/^\/orders\/([^/]+)$/);
+    const url = new URL(req.url, 'http://projection');
+    if (url.pathname === '/orders') return json(res, 200, orderListing(orders, url.searchParams.get('limit')));
+    const match = url.pathname.match(/^\/orders\/([^/]+)$/);
     if (match) return orders.has(match[1]) ? json(res, 200, orders.get(match[1])) : json(res, 404, { error: 'order not projected yet' });
     return json(res, 404, { error: 'not found' });
   }).listen(process.env.PORT || 8082, () => console.log('order projection ready'));
