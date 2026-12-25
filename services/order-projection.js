@@ -4,11 +4,17 @@ const { decodeConfluent } = require('./lib/avro');
 const { json } = require('./lib/http');
 
 const registry = process.env.SCHEMA_REGISTRY_URL || 'http://localhost:18001';
+// The projection keeps the newest orders only: it lives in memory, and a steady stream of orders would fill it.
+const maxOrders = Math.max(1, Number(process.env.PROJECTION_MAX_ORDERS) || 5000);
 const orders = new Map();
 const kafka = createKafka('order-projection');
 
 function apply(event) {
-  if (event.eventType === 'ORDER_CREATED') orders.set(event.orderId, { ...event, createdAt: event.occurredAt, openQuantity: event.quantity, events: [event] });
+  if (event.eventType === 'ORDER_CREATED') {
+    orders.set(event.orderId, { ...event, createdAt: event.occurredAt, openQuantity: event.quantity, events: [event] });
+    // A Map keeps the order of insertion, and an update does not move an entry: the first key is the oldest order.
+    while (orders.size > maxOrders) orders.delete(orders.keys().next().value);
+  }
   if (event.eventType === 'ORDER_EXECUTED' || event.eventType === 'ORDER_REJECTED') {
     const current = orders.get(event.orderId);
     if (current) orders.set(event.orderId, { ...current, status: event.status, riskDecision: event.riskDecision, reason: event.reason,

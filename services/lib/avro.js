@@ -22,7 +22,9 @@ const orderSchema = {
   ]
 };
 const type = avro.Type.forSchema(orderSchema);
-const registryCache = new Map();
+// One compiled type per schema id: Type.forSchema compiles new reader code on every call, and that code
+// stays outside the heap. Compiling per message grew a consumer by about 10 KB per message until it was killed.
+const typeCache = new Map();
 
 async function registerSchema(url, subject = 'orders-value') {
   const response = await fetch(`${url}/subjects/${subject}/versions`, {
@@ -44,15 +46,17 @@ async function decodeConfluent(value, registryUrl) {
   const buffer = Buffer.from(value);
   if (buffer[0] !== 0) return { encoding: 'binary', rawBase64: buffer.toString('base64') };
   const schemaId = buffer.readUInt32BE(1);
-  let schema = registryCache.get(schemaId);
-  if (!schema && registryUrl) {
+  let known = typeCache.get(schemaId);
+  if (!known && registryUrl) {
     const response = await fetch(`${registryUrl}/schemas/ids/${schemaId}`);
     if (!response.ok) throw new Error(`schema ${schemaId} not found`);
-    schema = JSON.parse((await response.json()).schema);
-    registryCache.set(schemaId, schema);
+    const schema = JSON.parse((await response.json()).schema);
+    known = { schema, type: avro.Type.forSchema(schema) };
+    typeCache.set(schemaId, known);
   }
-  const decoded = avro.Type.forSchema(schema || orderSchema).fromBuffer(buffer.subarray(5));
-  return { encoding: 'avro-confluent', schemaId, schema: schema || orderSchema, decoded, rawBase64: buffer.toString('base64') };
+  const { schema, type: reader } = known || { schema: orderSchema, type };
+  const decoded = reader.fromBuffer(buffer.subarray(5));
+  return { encoding: 'avro-confluent', schemaId, schema, decoded, rawBase64: buffer.toString('base64') };
 }
 
 module.exports = { orderSchema, registerSchema, encodeConfluent, decodeConfluent };
